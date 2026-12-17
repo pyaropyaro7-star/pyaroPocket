@@ -30,6 +30,8 @@ button{cursor:pointer}
 button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 [hidden]{display:none!important}
+#offbar{position:fixed;left:0;right:0;top:0;z-index:50;background:#c0262d;color:#fff;font-weight:600;font-size:15px;padding:10px 16px;text-align:center}
+#offbar button{margin-left:8px;min-height:32px;border:0;border-radius:999px;padding:0 12px;background:#fff;color:#c0262d;font-weight:800}
 .themebtn{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;padding:0}
 .themebtn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .themebtn .imoon{fill:currentColor;stroke:none}
@@ -85,6 +87,7 @@ h1,h2,#left{letter-spacing:-.02em}.wm b{color:var(--blue);font-weight:800}
 @media(max-width:600px){#login{padding:18px 16px}.lbrand .mark{width:38px}.lbrand h1{font-size:24px}#login .scene{width:auto;height:80%;aspect-ratio:1600/1000;top:-8%;left:-40px;right:auto}.glass{place-self:end center;margin-bottom:12px;padding:22px}.glass .sub{display:none}.glass h2{font-size:24px;margin-bottom:12px}.glass .tabs{margin-bottom:16px}}
 </style>
 
+<div id="offbar" hidden role="alert">⚠ Can't reach the online database, so data is saved only on this device. <button type="button" onclick="location.reload()">Try again</button></div>
 <section id="login">
   <svg class="scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMinYMid slice" aria-hidden="true">
 <rect width="1600" height="1000" fill="#f4f8f7"/>
@@ -592,13 +595,11 @@ const SUPABASE_URL='https://xhqumbyyblfudtjgmuhp.supabase.co';
 const SUPABASE_KEY='sb_publishable_P8PJX5SM5SD_miwxqOABkg_LEQ_niC1';
 const SUPABASE_LIB='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js';
 const idMail=id=>id+'@users.pyaropocket.app';
-function loadLib(src){ return new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s); }); }
+function loadLib(src){ return new Promise((ok,no)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s); setTimeout(()=>no(new Error('timeout')),20000); }); }
+async function loadSupabase(){ try{ await loadLib(SUPABASE_LIB); }catch(e){ await loadLib(SUPABASE_LIB+'?retry=1'); } if(!window.supabase||!window.supabase.createClient) throw new Error('no lib'); }
 async function supaAcct(){
-  await loadLib(SUPABASE_LIB);
+  await loadSupabase();
   const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'pp_auth'}});
-  // quick check that the database is reachable (3 s)
-  const ping=await Promise.race([sb.from('transactions').select('id',{head:true,count:'exact'}).then(r=>r,e=>({error:e})),new Promise(r=>setTimeout(()=>r({error:{message:'timeout'}}),3000))]);
-  if(ping.error&&/timeout|fetch|network/i.test(ping.error.message||'')) throw new Error('offline');
   const toUser=u=>({id:(u.user_metadata&&u.user_metadata.uid)||String(u.email||'').split('@')[0],name:(u.user_metadata&&u.user_metadata.name)||'Friend',budget:0});
   const err=e=>{ const m=(e&&e.message)||''; if(/already registered|already exists/i.test(m)) return fail('id-taken'); if(/invalid login|credentials/i.test(m)) return fail('wrong-login'); if(/confirm/i.test(m)) return fail('confirm-off'); if(/rate|too many/i.test(m)) return fail('too-many-attempts'); if(/email/i.test(m)&&/invalid/i.test(m)) return fail('bad-mail'); if(/password/i.test(m)) return fail('bad-password'); return fail('network'); };
   const row=t=>({id:t.id,type:t.type,cat:t.cat,amt:t.amt,date:t.date,note:t.note||'',created:t.created||Date.now()});
@@ -1128,12 +1129,14 @@ setType('expense'); $('#f-date').value=defaultDate(); dateUI();
     const h=r.ok?await r.json():null;
     if(h&&h.ok) acct=serverAcct();
   }catch(e){}
+  let offline=false;
   if(!acct&&SUPABASE_URL&&SUPABASE_KEY&&!(window.claude&&window.claude.use)){
-    try{ acct=await supaAcct(); }catch(e){ acct=null; }
+    try{ acct=await supaAcct(); }catch(e){ acct=null; offline=true; }
   }
   if(!acct){
     const cb=await Promise.race([claudeBackend(),new Promise(r=>setTimeout(()=>r(null),10000))]);
     acct=clientAcct(cb||localBackend());
+    if(offline){ acct.label='⚠ Offline: saved only on this device'; $('#offbar').hidden=false; }
   }
   const u=await acct.resume().catch(()=>null);
   $('#b-in').disabled=false; $('#b-in').textContent='Log in';
